@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
@@ -18,6 +19,8 @@ import { getReplyJidCandidates } from "../reply-jid.js";
 import { getIncomingMedia, shouldHandleMessage } from "./message-utils.js";
 import { queueMediaMessage, resetMediaQueue } from "./message-handler.js";
 import { getRejectionSticker } from "../rejection-sticker.js";
+import { CAPTURE_DIR, CAPTURE_ENABLED } from "../sticker-capture.js";
+import { downloadStickerAudio, saveStickerAudio } from "../sound-sticker.js";
 
 let activeSocket = null;
 let connectGeneration = 0;
@@ -150,6 +153,23 @@ function handleConnectionClosed(update) {
   scheduleReconnect(5_000, "Reconectando.");
 }
 
+/** Por ahora solo detecta el audio; con STICKER_CAPTURE=1 además lo baja para revisarlo. */
+async function reportStickerSound(sock, msg, sound) {
+  const { seconds, mimetype, fileLength } = sound.audio;
+  console.log(
+    `🔊 Sticker con sonido: ${seconds ?? "?"}s, ${mimetype ?? "?"}, ${fileLength ?? "?"} bytes` +
+      `${sound.emoji ? `, emoji ${sound.emoji}` : ""}.`,
+  );
+  if (!CAPTURE_ENABLED) return;
+  try {
+    const audio = await downloadStickerAudio(msg, sound, sock, logger);
+    const file = await saveStickerAudio(CAPTURE_DIR, msg, audio);
+    console.log(`[captura] Audio del sticker guardado en ${file} (${audio.length} bytes).`);
+  } catch (err) {
+    console.log(`[captura] No pude bajar el audio del sticker: ${err.message}`);
+  }
+}
+
 function registerConnectionHandlers(sock, generation) {
   sock.ev.on("connection.update", (update) => {
     if (generation !== connectGeneration) return;
@@ -208,6 +228,7 @@ function registerConnectionHandlers(sock, generation) {
       console.log(
         `Foto recibida chat=${msg.key.remoteJid} alt=${alt} fromMe=${Boolean(msg.key.fromMe)} → respuesta: ${replyTargets}`,
       );
+      if (media.sound) void reportStickerSound(sock, msg, media.sound);
       queueMediaMessage(sock, msg, media, generation, waitUntilReplyReady);
     }
   });
@@ -241,9 +262,17 @@ export async function startBot() {
       lid: state.creds.me?.lid,
     };
 
+    // La versión fija de Baileys envejece y WhatsApp responde 405; usar la actual de WA Web.
+    const { version, isLatest } = await fetchLatestWaWebVersion();
+    if (stopping || generation !== connectGeneration) return;
+    if (!isLatest) {
+      console.log(`No pude consultar la versión de WhatsApp Web; uso la de Baileys (${version.join(".")}).`);
+    }
+
     resetReplyGate(generation);
 
     const sock = makeWASocket({
+      version,
       auth: {
         creds: state.creds,
         keys: makeCacheableSignalKeyStore(state.keys, logger),

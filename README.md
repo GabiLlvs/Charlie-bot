@@ -4,6 +4,8 @@ Bot de stickers para WhatsApp.
 
 Recibís una **foto** o **GIF** (también video corto) y el bot responde con un **sticker** WebP 512×512.
 
+Si le mandás un **video con sonido**, responde con un **sticker con sonido**: el sticker animado más los primeros 5 s de audio. Si el video no tiene audio o el envío con sonido falla, manda el sticker común.
+
 Si recibe varias imágenes juntas o un álbum, responde primero con el aviso de “de a una” y después con el sticker de Charlie enojado. No convierte las fotos de ese álbum, aunque lleguen separadas por varios segundos. Los mensajes nuevos esperan en cola si hay una conversión en curso.
 
 ## Ramas
@@ -48,7 +50,10 @@ La sesión queda guardada en `auth_info/`; en reinicios no hace falta escanear d
 - `src/whatsapp/message-utils.js`: detección y descarga de medios entrantes.
 - `src/whatsapp/message-handler.js`: agrupación de mensajes y procesamiento de stickers.
 - `src/whatsapp/message-sender.js`: preparación del destino y envío de respuestas.
-- `src/sticker.js`: conversión de imágenes y videos a WebP.
+- `src/sticker.js`: conversión de imágenes y videos a WebP y extracción del audio (ogg/opus) para stickers con sonido.
+- `src/sound-sticker.js`: lectura y envío de stickers con sonido. Baileys todavía no los soporta ([WhiskeySockets/Baileys#2932](https://github.com/WhiskeySockets/Baileys/issues/2932)), así que se envuelven `proto.Message.decode` y `proto.Message.encode` para manejar el campo `#134` en el que los manda WhatsApp.
+- `src/proto-wire.js`: lectura y escritura mínima del formato de protobuf para campos que Baileys no conoce.
+- `src/sticker-capture.js` y `scripts/inspect-capture.js`: captura de diagnóstico de stickers crudos (ver `STICKER_CAPTURE`).
 - `src/assets/angry-charlie.webp`: sticker de rechazo, incluido en la imagen Docker.
 
 ## Variables opcionales
@@ -58,6 +63,14 @@ Copiá `.env.example` a `.env` si querés documentar el número esperado:
 ```bash
 BOT_PHONE=5492613417054
 ```
+
+Para diagnosticar stickers, `STICKER_CAPTURE=1` guarda los bytes crudos de los stickers recibidos (y el audio de los que tienen sonido) en `data/sticker-captures/`, con un máximo de 20 archivos (`STICKER_CAPTURE_MAX`). Para inspeccionarlos:
+
+```bash
+node scripts/inspect-capture.js data/sticker-captures/<archivo>.bin
+```
+
+Al arrancar, el bot consulta la versión actual de WhatsApp Web. Si la consulta falla, usa la que trae Baileys, que puede estar desactualizada y hacer que WhatsApp rechace la vinculación con el error 405.
 
 ## Notas
 

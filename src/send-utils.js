@@ -1,4 +1,5 @@
 import { WAMessageStatus } from "@whiskeysockets/baileys";
+import { sendSoundSticker } from "./sound-sticker.js";
 
 const ERROR_WAIT_MS = 4_000;
 const RETRY_463_MS = 3_500;
@@ -22,10 +23,12 @@ export async function sendMessageSafe(sock, jid, content, options = {}) {
     }
 
     try {
-      const sent = await sock.sendMessage(jid, content, {
-        useUserDevicesCache: false,
-        ...options,
-      });
+      const sent = content.soundSticker
+        ? await sendSoundSticker(sock, jid, content.soundSticker, options)
+        : await sock.sendMessage(jid, content, {
+          useUserDevicesCache: false,
+          ...options,
+        });
       await waitForExplicitError(sock, sent.key.id);
       return sent;
     } catch (err) {
