@@ -10,6 +10,7 @@ services:
     environment:
       - BOT_PHONE=${BOT_PHONE:-5492613417054}
       - LOG_LEVEL=${LOG_LEVEL:-warn}
+      - STICKER_CAPTURE=${STICKER_CAPTURE:-0}
       - TZ=America/Argentina/Buenos_Aires
     volumes:
       - charlie_bot_data:/app/data

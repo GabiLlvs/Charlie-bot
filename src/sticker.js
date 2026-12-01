@@ -29,10 +29,61 @@ function runFfmpeg(args) {
     });
     proc.on("error", reject);
     proc.on("close", (code) => {
-      if (code === 0) resolve();
+      if (code === 0) resolve(stderr);
       else reject(new Error(stderr || `ffmpeg salió con código ${code}`));
     });
   });
+}
+
+/** WhatsApp toma hasta ~5 s de audio al crear un sticker desde un video. */
+export const MAX_STICKER_AUDIO_SECONDS = 5;
+const MAX_STICKER_AUDIO_BYTES = 900 * 1024;
+
+/**
+ * Audio del video en el formato que exige el sticker con sonido: ogg/opus mono 48 kHz,
+ * sin metadata ni carátula. Devuelve null si el video no tiene audio.
+ */
+export async function extractStickerAudio(buffer, mimetype) {
+  const mime = (mimetype || "").toLowerCase();
+  if (!mime.startsWith("video/")) return null;
+
+  const dir = await mkdtemp(join(tmpdir(), "wa-sticker-audio-"));
+  const inputPath = join(dir, mime.includes("quicktime") ? "input.mov" : "input.mp4");
+  const outputPath = join(dir, "audio.ogg");
+  try {
+    await writeFile(inputPath, buffer);
+    let stderr;
+    try {
+      stderr = await runFfmpeg([
+        "-i", inputPath,
+        "-t", String(MAX_STICKER_AUDIO_SECONDS),
+        "-vn", "-sn", "-dn",
+        "-map", "0:a:0",
+        "-map_metadata", "-1",
+        "-ac", "1", "-ar", "48000",
+        "-c:a", "libopus", "-b:a", "48k",
+        "-f", "ogg",
+        "-y", outputPath,
+      ]);
+    } catch (err) {
+      // Sin pista de audio (p. ej. GIFs de WhatsApp): sticker común.
+      if (/matches no streams|does not contain any stream|Output file is empty/i.test(err.message)) return null;
+      throw err;
+    }
+    const audio = await readFile(outputPath);
+    if (audio.length < 200 || audio.length > MAX_STICKER_AUDIO_BYTES) return null;
+    return { audio, seconds: Math.max(1, Math.round(lastFfmpegTime(stderr) ?? MAX_STICKER_AUDIO_SECONDS)) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Último "time=HH:MM:SS.xx" del progreso de ffmpeg, en segundos. */
+function lastFfmpegTime(stderr) {
+  const matches = [...String(stderr).matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)];
+  const last = matches.at(-1);
+  if (!last) return null;
+  return Number(last[1]) * 3600 + Number(last[2]) * 60 + Number(last[3]);
 }
 
 async function imageToStickerWebp(buffer) {

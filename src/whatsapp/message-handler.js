@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { pickMultiPhotoReply } from "../multiPhotoReplies.js";
-import { mediaToSticker } from "../sticker.js";
+import { extractStickerAudio, mediaToSticker } from "../sticker.js";
 import { logger, MEDIA_BATCH_MS } from "../config.js";
 import { extractMediaBuffer } from "./message-utils.js";
 import { sendToChat } from "./message-sender.js";
@@ -15,6 +15,20 @@ async function processOneSticker(sock, msg, media, isCurrent = () => true) {
   if (!sticker?.length || sticker.length < 100) {
     throw new Error("El sticker quedó vacío o inválido");
   }
+
+  // Video con audio → sticker con sonido; si algo falla, sigue como sticker común.
+  try {
+    const sound = await extractStickerAudio(buffer, media.mimetype);
+    if (!isCurrent()) return;
+    if (sound) {
+      await sendToChat(sock, msg, { soundSticker: { sticker, ...sound } });
+      console.log(`✓ Sticker con sonido subido (${sound.seconds}s de audio).`);
+      return;
+    }
+  } catch (err) {
+    console.log(`Sticker con sonido falló (${err.message.split("\n")[0]}), mando el sticker sin audio…`);
+  }
+  if (!isCurrent()) return;
 
   try {
     await sendToChat(sock, msg, { sticker });
