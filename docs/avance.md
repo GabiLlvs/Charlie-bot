@@ -2,6 +2,34 @@
 
 Bitácora del proyecto (más reciente arriba). Completar en el mismo cambio que el código.
 
+## 2026-12-01 — Stickers con sonido (`feat/sticker-con-sonido`)
+
+**Contexto.** Baileys 7.0.0 (salió hoy) todavía no los soporta: el `.proto` no cambió y el issue WhiskeySockets/Baileys#2932 sigue abierto, sin respuesta de los mantenedores. WhatsApp los manda en un campo nuevo de primer nivel, `Message #134 → #1 Message → stickerMessage`, con `#24 = 0`, `#25` = emoji opcional y `#26` = `AudioMessage` (opus). El audio lleva además `contextInfo #74 { #1 = 1, #2 = mediaKey }`. Baileys descartaba el campo y el mensaje llegaba vacío. Validado con un sticker real: audio opus mono 48 kHz, 4,96 s, 20 KB.
+
+**Captura (diagnóstico).**
+- Con `STICKER_CAPTURE=1`, `src/sticker-capture.js` guarda los bytes crudos de los stickers en `data/sticker-captures/` (máximo 20 archivos) y `scripts/inspect-capture.js` los muestra campo por campo, marcando los que Baileys no conoce.
+- Variable agregada a `.env.example` y `docker-compose.yml`, apagada por defecto. Los scripts se copian a la imagen.
+
+**Recepción.**
+- `src/sound-sticker.js` envuelve `proto.Message.decode`, recupera el sticker del `#134` y adjunta el audio (también dentro de `deviceSentMessage`). `getIncomingMedia` lo expone como `media.sound`.
+- El bot lo registra en el log y, con la captura activa, baja el `.ogg`.
+
+**Envío: video → sticker con sonido.**
+- Si llega un video con audio, Charlie responde con un sticker con sonido. `extractStickerAudio` (`src/sticker.js`) extrae ogg/opus mono 48 kHz de hasta 5 s, sin metadata ni carátula. El mimetype tiene que ser exactamente `audio/ogg; codecs=opus`.
+- `proto.Message.encode` envuelto: un `stickerMessage` con audio adjunto se emite dentro de `#134` como lo hace el cliente oficial. Funciona también anidado en `deviceSentMessage`.
+- `sendSoundSticker` (`generateWAMessage` + `prepareWAMessageMedia` + `relayMessage`) corre dentro de `sendMessageSafe`, así mantiene los reintentos 463 y la espera de errores.
+- Si el video no tiene audio (GIFs de WhatsApp) o el envío falla, sale el sticker común como antes.
+- Límite: el audio se corta a 5 s y la animación no; con videos largos, el sonido no cubre todo el loop.
+
+**Conexión.** La versión de WhatsApp Web se consulta al arrancar con `fetchLatestWaWebVersion`. La que trae fija Baileys rc14 daba error 405 al vincular un dispositivo nuevo. Si la consulta falla, se usa la de Baileys.
+
+**Pruebas.** El parser de wire format se movió a `src/proto-wire.js`, compartido con el script. 11 pruebas nuevas (26 en total): decode, encode de ida y vuelta, `deviceSentMessage`, estructura igual a la captura real y extracción de audio de videos con y sin sonido.
+
+**Pendiente.**
+- Confirmar en un teléfono que el sticker enviado suena.
+- Un sticker animado recibido (WebP animado) hace fallar a ffmpeg al reconvertirlo. El problema ya existía.
+- Cuando Baileys agregue soporte oficial (#2932), sacar los parches de `proto.Message`.
+
 ## 2026-10-29 — `dev`
 
 - Rechazo de varias imágenes: texto seguido del sticker transparente de Charlie enojado, incluido en `src/assets/` y en Docker.

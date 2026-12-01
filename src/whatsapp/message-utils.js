@@ -1,5 +1,6 @@
 import { downloadMediaMessage, normalizeMessageContent, proto } from "@whiskeysockets/baileys";
 import { logger } from "../config.js";
+import { getStickerSound } from "../sound-sticker.js";
 
 export async function extractMediaBuffer(waMessage, sock) {
   const stream = await downloadMediaMessage(
@@ -45,6 +46,7 @@ export function getIncomingMedia(message) {
     return {
       content: msg.stickerMessage,
       mimetype: msg.stickerMessage.mimetype || "image/webp",
+      sound: getStickerSound(msg.stickerMessage),
     };
   }
   return null;

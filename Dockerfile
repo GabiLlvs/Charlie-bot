@@ -31,6 +31,7 @@ WORKDIR /app
 COPY --from=deps --chown=root:root /app/node_modules ./node_modules
 COPY --chown=root:root package.json ./
 COPY --chown=root:root src ./src
+COPY --chown=root:root scripts ./scripts
 
 # Sesión de WhatsApp persistente (montar un volumen acá)
 RUN mkdir -p /app/data && chown node:node /app/data
